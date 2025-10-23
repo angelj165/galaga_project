@@ -1,0 +1,207 @@
+from dataclasses import dataclass, field
+from designer import *
+from random import randint
+
+# ---------- Constants ----------
+SPEEDY = 5
+MAX_STARS = 6
+START_LIVES = 3      
+LASER_SPEED = 10
+SCORE_PENALTY = 10  
+
+# ---------- Global ----------
+galaga = None  
+
+# ---------- Dataclass ----------
+@dataclass
+class Galaga:
+    baby: DesignerObject
+    super_babyspeed: int
+    lefty: bool = False
+    righty: bool = False
+    stars: list[DesignerObject] = field(default_factory=list)
+    star_speedy: int = SPEEDY
+    turns: int = START_LIVES
+    explosion: list[DesignerObject] = field(default_factory=list)
+    counter: DesignerObject = None
+    lasers: list[DesignerObject] = field(default_factory=list)
+    score: int = 0
+    game_over_text: DesignerObject = None
+
+# ---------- Baby Functions ----------
+def create_baby() -> DesignerObject:
+    baby = emoji("baby")
+    baby.y = get_height() - 100
+    baby.x = get_width() // 2
+    baby.flip_x = True
+    return baby
+
+def move_baby(galaga: Galaga):
+    if galaga.lefty:
+        galaga.baby.x -= SPEEDY
+    if galaga.righty:
+        galaga.baby.x += SPEEDY
+    galaga.baby.x = max(0, min(galaga.baby.x, get_width()))
+
+def pressed_baby(key: str):
+    global galaga
+    if galaga.turns <= 0:
+        return
+    if key == "left":
+        galaga.lefty = True
+    elif key == "right":
+        galaga.righty = True
+    elif key == "space":
+        shoot_laser(galaga)
+
+def released_baby(key: str):
+    global galaga
+    if key == "left":
+        galaga.lefty = False
+    elif key == "right":
+        galaga.righty = False
+
+# ---------- Stars Functions ----------
+def create_star() -> DesignerObject:
+    star = emoji("🌟")
+    star.y = 0
+    star.x = randint(0, get_width())
+    return star
+
+def spawn_stars(galaga: Galaga):
+    if len(galaga.stars) < MAX_STARS:
+        for _ in range(MAX_STARS - len(galaga.stars)):
+            galaga.stars.append(create_star())
+
+def move_stars(galaga: Galaga):
+    for star in galaga.stars:
+        star.y += galaga.star_speedy
+
+def stars_wrap(galaga: Galaga):
+    for star in galaga.stars:
+        if star.y > get_height():
+            star.y = 0
+            star.x = randint(0, get_width())
+
+# ---------- Laser Functions ----------
+def shoot_laser(galaga: Galaga):
+    laser = emoji("🔴")
+    laser.x = galaga.baby.x
+    laser.y = galaga.baby.y - 20
+    galaga.lasers.append(laser)
+
+def move_lasers(galaga: Galaga):
+    remaining = []
+    for laser in galaga.lasers:
+        laser.y -= LASER_SPEED
+        if laser.y > 0:
+            remaining.append(laser)
+        else:
+            destroy(laser)
+    galaga.lasers = remaining
+
+def check_laser_hits(galaga: Galaga):
+    remaining_stars = []
+    for star in galaga.stars:
+        hit = False
+        for laser in galaga.lasers:
+            if colliding(star, laser):
+                galaga.explosion.append(create_explosion(star.x, star.y))
+                destroy(laser)
+                galaga.lasers.remove(laser)
+                galaga.score += 10
+                hit = True
+                break
+        if not hit:
+            remaining_stars.append(star)
+        else:
+            destroy(star)
+    galaga.stars = remaining_stars
+
+# ---------- Collision & Explosion ----------
+def create_explosion(x: int, y: int) -> DesignerObject:
+    explode = emoji("💥")
+    explode.x = x
+    explode.y = y
+    explode.scale = 0.4
+    return explode
+
+def fade_explosions(galaga: Galaga):
+    kept = []
+    for exp in galaga.explosion:
+        exp.alpha -= 0.1
+        exp.scale += 0.3
+        if exp.scale.x <= 3:
+            kept.append(exp)
+        else:
+            destroy(exp)
+    galaga.explosion = kept
+
+def check_collision(galaga: Galaga):
+    remaining_stars = []
+    for star in galaga.stars:
+        if colliding(star, galaga.baby):
+            galaga.turns -= 1
+            galaga.score = max(0, galaga.score - SCORE_PENALTY)
+            galaga.explosion.append(create_explosion(galaga.baby.x, galaga.baby.y))
+            galaga.baby.x = get_width() // 2
+            destroy(star)
+        else:
+            remaining_stars.append(star)
+    galaga.stars = remaining_stars
+
+# ---------- UI ----------
+def update_lives(galaga: Galaga):
+    if galaga.turns > 0:
+        galaga.counter.text = f"Turns: {galaga.turns}  Score: {galaga.score}"
+    else:
+        galaga.counter.text = f"Turns: 0  Score: {galaga.score}"
+        
+# ---------- Setup ----------
+def create_galaga_instance():
+    global galaga
+    galaga = Galaga(
+        baby=create_baby(),
+        super_babyspeed=SPEEDY,
+        stars=[],
+        explosion=[],
+        counter=text("white", f"Turns: {START_LIVES}  Score: 0", get_width() - 10, 40, 40),
+        lasers=[],
+        score=0
+    )
+    return [galaga.baby, galaga.counter]
+
+# ---------- Game Over ----------
+def show_game_over(galaga: Galaga):
+    if galaga.game_over_text is None:
+        galaga.game_over_text = text(
+            "red",
+            f"GAME OVER!",
+            get_width() // 2 - 50,
+            get_height() // 2 -  50        )
+        galaga.game_over_text.scale = 0.2
+            
+
+# ---------- Update Function ----------
+def update_game(world):
+    global galaga
+    if galaga.turns <= 0:
+        show_game_over(galaga)
+        return
+    move_baby(galaga)
+    spawn_stars(galaga)
+    move_stars(galaga)
+    stars_wrap(galaga)
+    move_lasers(galaga)
+    check_laser_hits(galaga)
+    check_collision(galaga)
+    fade_explosions(galaga)
+    update_lives(galaga)
+
+# ---------- Bindings ----------
+when("starting", create_galaga_instance)
+when("updating", update_game)
+when("typing", pressed_baby)
+when("done typing", released_baby)
+
+start()
